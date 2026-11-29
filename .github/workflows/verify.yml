@@ -1,0 +1,26 @@
+# Проверка Pull Request конвейера: правила берутся из рабочего репозитория.
+name: verify
+
+on:
+  pull_request:
+    paths: [canary/**]
+  push:
+    branches: [main]
+    paths: [canary/**]
+
+permissions:
+  contents: read
+
+jobs:
+  conftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Anastasia05-j/telemetry-gitops
+          path: .rules
+      - name: Install conftest
+        run: bash .rules/policy/install-conftest.sh
+      - name: Check manifests
+        run: conftest test canary/ -p .rules/policy/manifests

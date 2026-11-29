@@ -1,0 +1,103 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: telemetry
+  namespace: gitops31-canary
+  labels:
+    app: telemetry
+    org.bstu.course: RSIOT
+    org.bstu.variant: "31"
+    org.bstu.student.id: "230267"
+    org.bstu.slug: 230267-v31
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 300
+  selector:
+    matchLabels:
+      app: telemetry
+  # Постепенный выпуск: 10 % трафика -> пауза -> 100 %.
+  # Долю трафика задаёт ingress-nginx, а не соотношение числа подов.
+  strategy:
+    canary:
+      stableService: telemetry-stable
+      canaryService: telemetry-canary
+      trafficRouting:
+        nginx:
+          stableIngress: telemetry
+      steps:
+        - setWeight: 10
+        - pause:
+            duration: 3m
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app: telemetry
+        org.bstu.course: RSIOT
+        org.bstu.variant: "31"
+        org.bstu.student.id: "230267"
+        org.bstu.slug: 230267-v31
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: telemetry
+          # Тег - SHA коммита; строку изменяет конвейер через Pull Request.
+          image: ghcr.io/anastasia05-j/telemetry:0000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8111
+          env:
+            - name: PORT
+              value: "8111"
+            - name: STU_ID
+              value: "230267"
+            - name: STU_VARIANT
+              value: "31"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # ConfigMap создаётся Terraform.
+            - name: ALERT_THRESHOLD_C
+              valueFrom:
+                configMapKeyRef:
+                  name: telemetry-stand-params
+                  key: ALERT_THRESHOLD_C
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 150m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
